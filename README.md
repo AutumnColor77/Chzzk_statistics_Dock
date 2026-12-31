@@ -1,6 +1,6 @@
 # Cheese Stick Dock
 
-현재 버전 **[v0.8.0](./release-notes/RELEASE_NOTES_v0.8.0.md)**
+현재 버전 **[v0.8.1](./release-notes/RELEASE_NOTES_v0.8.1.md)**
 
 **Cheese Stick Dock**은 치지직 스트리머를 위한 설정 관리 & 방송 통계 독(Dock) 애플리케이션입니다.  
 동시 시청자 수, 최고/평균 시청자, 팔로워를 실시간으로 표시하고, 방송 제목/카테고리/태그를 방송 중에도 손쉽게 변경할 수 있습니다.

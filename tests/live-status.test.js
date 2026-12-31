@@ -73,6 +73,37 @@ describe('GET /api/live-status', () => {
     expect(await get()).toEqual(['HIT', time]);
   });
 
+  it.each([
+    [404, null, false, true, 'CLOSE'],
+    [200, null, false, true, 'CLOSE'],
+    [404, null, true, true, null],
+    [404, null, false, false, null],
+    [404, null, undefined, true, null],
+    [200, 'OPEN', false, true, 'OPEN'],
+    [200, 'CLOSE', false, true, 'CLOSE']
+  ])('checks channel metadata for HTTP %s, status %s, live %s, matching %s',
+    async (status, broadcastStatus, openLive, matching, expected) => {
+      const channelId = 'abababababababab';
+      const original = globalThis.fetch;
+      restoreFetch = () => { globalThis.fetch = original; };
+      globalThis.fetch = async url => url.endsWith('/live-status')
+        ? Response.json({ code: status, content: broadcastStatus ? { status: broadcastStatus, concurrentUserCount: 9 } : null }, { status })
+        : Response.json({ code: 200, content: {
+          channelId: matching ? channelId : null, openLive, followerCount: 0, channelName: 'private'
+        } });
+      const ctx = createContext(apiRequest('/api/live-status?channelId=' + channelId), {
+        ...env, LIVE_STATUS_CACHE: null
+      });
+      const response = await liveStatus(ctx);
+      await ctx.flush();
+      expect(response.status).toBe(expected ? 200 : 502);
+      if (expected) {
+        const body = await jsonOf(response);
+        expect(body.content).toMatchObject({ status: expected, followerCount: 0 });
+        expect(body.content).not.toHaveProperty('channelName');
+      }
+    });
+
   it('does not cache 5xx live-status failures', async () => {
     let originCalls = 0;
     const original = globalThis.fetch;

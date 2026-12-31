@@ -54,6 +54,30 @@ function cancelBody(response) {
   }
 }
 
+async function withChannelInfo(channelId, live) {
+  let channel;
+  try {
+    const response = await fetch(`https://api.chzzk.naver.com/service/v1/channels/${channelId}`, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(3000)
+    });
+    if (response.ok) {
+      const result = await response.json();
+      if (result?.code === 200 && result.content?.channelId?.toLowerCase() === channelId.toLowerCase()) {
+        channel = result.content;
+      }
+    } else cancelBody(response);
+  } catch {
+    // Channel metadata is optional when the live endpoint provided a status.
+  }
+  if (!live && channel?.openLive !== false) throw new Error('Unconfirmed broadcast status');
+  const data = live ?? { code: 200, content: { status: 'CLOSE' }, collectedAt: Date.now() };
+  if (Number.isSafeInteger(channel?.followerCount) && channel.followerCount >= 0) {
+    data.content.followerCount = channel.followerCount;
+  }
+  return data;
+}
+
 async function fetchFromOrigin(channelId) {
   const apiUrl = `${ORIGIN_LIVE_STATUS}/${channelId}/live-status`;
   let lastStatus = 0;
@@ -79,14 +103,22 @@ async function fetchFromOrigin(channelId) {
       continue;
     }
 
+    if (response.status === 404) {
+      cancelBody(response);
+      return withChannelInfo(channelId);
+    }
     if (!response.ok) {
       cancelBody(response);
       throw new Error(`Origin API error: ${response.status}`);
     }
 
     const data = await response.json();
-    if (data?.code !== 200 || !data.content?.status) throw new Error('Unexpected status response');
-    return { ...data, collectedAt: Date.now() };
+    if (data?.code === 404 || (data?.code === 200 && !data.content?.status)) {
+      return withChannelInfo(channelId);
+    }
+    if (data?.code !== 200) throw new Error('Unexpected status response');
+    const live = { ...data, collectedAt: Date.now() };
+    return Number.isSafeInteger(data.content.followerCount) ? live : withChannelInfo(channelId, live);
   }
 
   const error = new Error(`Origin API error: ${lastStatus || 502}`);
