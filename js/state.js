@@ -2,16 +2,17 @@ export const POLL_INTERVAL_LIVE_MS = 15_000;
 export const POLL_INTERVAL_OFFLINE_MS = 60_000;
 export const POLL_INTERVAL_HIDDEN_MS = 120_000;
 
-export const MAX_HISTORY_LENGTH = 120;
-
 export const state = {
     channelId: null,
-    liveStatus: 'CLOSE',
+    liveStatus: 'UNKNOWN',
     concurrentViewers: 0,
     peakViewers: 0,
-    followers: 0,
+    followers: null,
     averageViewers: 0,
-    viewerHistory: [],
+    broadcast: null,
+    report: null,
+    collectedAt: 0,
+    cacheStatus: '',
     dataSource: 'server', // 'server' | 'local-cache' | 'error'
     authenticated: false,
     online: typeof navigator !== 'undefined' ? navigator.onLine !== false : true,

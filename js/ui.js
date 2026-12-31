@@ -25,9 +25,9 @@ export const dom = {
 };
 
 const HEADER_LOGO_BY_SOURCE = {
-    server: 'icon_green.png',
-    'local-cache': 'icon_orange.png',
-    error: 'icon_red.png'
+    server: 'assets/icons/icon_green.png',
+    'local-cache': 'assets/icons/icon_orange.png',
+    error: 'assets/icons/icon_red.png'
 };
 
 const CATEGORY_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
@@ -52,7 +52,7 @@ function shouldPaint(changedKeys, deps) {
 
 function formatStatValue(nextState, key) {
     if (nextState.uiError) return nextState.uiError;
-    if (!nextState.channelId) return '로딩 중...';
+    if (!nextState.channelId || nextState.liveStatus === 'UNKNOWN') return '—';
     if (key === 'concurrent-viewers') {
         return nextState.liveStatus === 'OPEN' ? nextState.concurrentViewers.toLocaleString() : '오프라인';
     }
@@ -62,8 +62,7 @@ function formatStatValue(nextState, key) {
     if (key === 'average-viewers') {
         return nextState.liveStatus === 'OPEN' ? nextState.averageViewers.toLocaleString() : '오프라인';
     }
-    if (nextState.followers > 0) return nextState.followers.toLocaleString();
-    return nextState.liveStatus === 'CLOSE' ? '오프라인' : '0';
+    return nextState.followers?.toLocaleString() ?? '—';
 }
 
 export function updateUi(nextState = state, _customErrorMsg, changedKeys) {
@@ -76,7 +75,7 @@ export function updateUi(nextState = state, _customErrorMsg, changedKeys) {
         const deps = STAT_DEPENDENCIES[key];
         if (!forceAll && deps && !shouldPaint(changedKeys, deps)) return;
 
-        if (item.classList.contains('value-hidden')) {
+        if (dom.dashboardSection.classList.contains('private') || item.classList.contains('value-hidden')) {
             setText(valueEl, '가려짐');
         } else {
             setText(valueEl, formatStatValue(nextState, key));
@@ -127,7 +126,7 @@ export function updateAuthUi(hasToken, nextState = state) {
     }
 }
 
-export function renderCategoryResults(results) {
+export function renderCategoryResults(results, onSelect) {
     clearChildren(dom.categorySearchResults);
     if (!results || results.length === 0) {
         hide(dom.categorySearchResults);
@@ -148,6 +147,7 @@ export function renderCategoryResults(results) {
             setText(dom.selectedCategoryName, item.categoryValue);
             show(dom.selectedCategoryDisplay);
             hide(dom.categorySearchResults);
+            onSelect(item);
         });
         ul.appendChild(li);
     });
@@ -168,11 +168,18 @@ export function setupHideValuesFeature(nextState) {
 
         toggleClass(item, 'value-hidden', isHidden);
 
+        item.tabIndex = 0;
+        item.setAttribute('role', 'button');
+        item.onkeydown = e => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); item.click(); }
+        };
         item.addEventListener('click', () => {
+            if (dom.dashboardSection.classList.contains('private')) return;
             const shouldHide = !item.classList.contains('value-hidden');
             toggleClass(item, 'value-hidden', shouldHide);
             try { localStorage.setItem(storageKey, shouldHide); } catch (_e) {}
             updateUi(nextState);
+            document.dispatchEvent(new Event('dock-privacy'));
         });
     });
 }

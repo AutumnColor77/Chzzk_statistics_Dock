@@ -1,8 +1,11 @@
-import { state, globals, MAX_HISTORY_LENGTH, patchState, getPollingIntervalMs } from './state.js';
-import { fetchLiveStatus, fetchUserChannel, fetchLiveSettings, updateLiveSettings, searchCategories, getLiveStatusRetryDelayMs } from './api.js';
+import { state, globals, patchState, getPollingIntervalMs } from './state.js';
+import { fetchLiveStatus, fetchUserChannel, getLiveStatusRetryDelayMs, resetLiveStatusClient } from './api.js';
 import { login, logout, handleOAuthReturn } from './auth.js';
-import { dom, updateUi, updateAuthUi, renderCategoryResults, setupHideValuesFeature } from './ui.js';
+import { dom, updateUi, updateAuthUi, setupHideValuesFeature } from './ui.js';
 import { setText } from './dom-safe.js';
+import { emptyStats, observe, restoreStats, writeLocal } from './statistics.js';
+import { setupDashboard, loadPreferences } from './dashboard.js';
+import { setupEditor, changeChannel, syncSettings } from './settings.js';
 
 const POLL_JITTER_RATIO = 0.08;
 const SETTINGS_POLL_INTERVAL_MS = 45000;
@@ -10,7 +13,8 @@ const FETCH_TIMEOUT_MS = 12000;
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 30000;
 
-let lastKnownSettings = null;
+let stats = emptyStats();
+let generation = 0;
 let reconnectAttempt = 0;
 let pollingPaused = false;
 
@@ -57,57 +61,25 @@ async function fetchChzzkData(force = false) {
         return;
     }
 
-    const previousStatus = state.liveStatus;
-    const next = {};
-
+    const epoch = generation;
     try {
         const result = await withTimeout(fetchLiveStatus(state.channelId, force), FETCH_TIMEOUT_MS);
-        const data = result.data;
-        next.dataSource = result.source;
-        next.uiError = null;
-
-        if (data.code === 200) {
-            const content = data.content || {};
-            next.liveStatus = content.status || 'CLOSE';
-
-            if (next.liveStatus === 'OPEN') {
-                next.concurrentViewers = content.concurrentUserCount || 0;
-                const storedPeak = parseInt(localStorage.getItem('chzzk_peak_viewers') || '0', 10);
-                next.peakViewers = Math.max(state.peakViewers, storedPeak, next.concurrentViewers);
-                localStorage.setItem('chzzk_peak_viewers', next.peakViewers.toString());
-                next.followers = content.followerCount || 0;
-                state.viewerHistory.push(next.concurrentViewers);
-                if (state.viewerHistory.length > MAX_HISTORY_LENGTH) {
-                    state.viewerHistory.shift();
-                }
-            } else {
-                next.concurrentViewers = 0;
-                next.peakViewers = 0;
-                localStorage.removeItem('chzzk_peak_viewers');
-                next.followers = content.followerCount || state.followers;
-            }
-        } else {
-            next.liveStatus = 'CLOSE';
+        if (epoch !== generation) return;
+        if (result.data.collectedAt < stats.collectedAt) {
+            if (result.source === 'local-cache') patchState({ dataSource: result.source, cacheStatus: result.cacheStatus });
+            return;
         }
-    } catch (_error) {
-        next.liveStatus = 'CLOSE';
-        next.dataSource = 'error';
+        const next = observe(stats, result);
+        if (next !== stats) {
+            stats = next;
+            writeLocal('dock:stats:' + state.channelId, stats);
+        }
+        const stale = ['STALE', 'STALE_429', 'ERROR'].includes(result.cacheStatus);
+        patchState({ ...stats, dataSource: stale ? 'local-cache' : result.source,
+            cacheStatus: result.cacheStatus, uiError: null });
+    } catch {
+        if (epoch === generation) patchState({ dataSource: 'error', cacheStatus: '' });
     }
-
-    if (previousStatus === 'OPEN' && next.liveStatus === 'CLOSE') {
-        state.viewerHistory = [];
-        next.averageViewers = 0;
-    } else {
-        next.averageViewers = calculateAverageViewers();
-    }
-
-    patchState(next);
-}
-
-function calculateAverageViewers() {
-    if (state.viewerHistory.length === 0) return 0;
-    const sum = state.viewerHistory.reduce((acc, count) => acc + count, 0);
-    return Math.round(sum / state.viewerHistory.length);
 }
 
 function scheduleNextFetch(delayMs) {
@@ -133,8 +105,11 @@ function scheduleNextFetch(delayMs) {
 function startFetching() {
     stopFetching();
     if (!state.channelId || pollingPaused) return;
-    fetchChzzkData();
-    scheduleNextFetch();
+    const epoch = generation;
+    fetchChzzkData().then(() => {
+        if (epoch !== generation || pollingPaused || globals.fetchTimeout) return;
+        scheduleNextFetch(state.dataSource === 'error' ? nextBackoffMs() : undefined);
+    });
 }
 
 function stopFetching() {
@@ -182,6 +157,7 @@ function setupConnectionWatchers() {
         pollingPaused = false;
 
         if (document.visibilityState === 'hidden') {
+            stopSettingsPolling();
             if (state.channelId) scheduleNextFetch();
             return;
         }
@@ -193,7 +169,7 @@ function setupConnectionWatchers() {
 
         resetBackoff();
         startFetching();
-        if (!globals.settingsPollingTimeout) startSettingsPolling();
+        startSettingsPolling();
     });
 
     window.addEventListener('pageshow', () => {
@@ -207,13 +183,22 @@ function setupConnectionWatchers() {
 }
 
 async function handleLogin() {
+    if (dom.loginBtn.disabled) return;
+    const epoch = ++generation;
     try {
         const response = await withTimeout(fetchUserChannel(), FETCH_TIMEOUT_MS);
+        if (epoch !== generation) return;
         if (response.ok) {
             const data = await response.json();
+            if (epoch !== generation) return;
             const verifiedChannelId = data?.content?.channelId;
             if (typeof verifiedChannelId === 'string' && /^[a-f0-9]{10,64}$/i.test(verifiedChannelId)) {
+                pollingPaused = false;
+                stats = restoreStats(verifiedChannelId);
+                changeChannel(verifiedChannelId);
+                loadPreferences(verifiedChannelId);
                 patchState({
+                    ...stats, dataSource: stats.collectedAt ? 'local-cache' : 'server',
                     authenticated: true,
                     channelId: verifiedChannelId,
                     uiError: null
@@ -222,128 +207,45 @@ async function handleLogin() {
                 try { localStorage.setItem('chzzkChannelId', verifiedChannelId); } catch (_e) {}
                 resetBackoff();
                 startFetching();
-                loadAndShowSettings().then(() => startSettingsPolling());
+                startSettingsPolling();
             } else {
-                patchState({ uiError: '채널 정보 없음' });
+                setText(document.getElementById('auth-message'), '채널 정보를 찾을 수 없습니다.');
             }
         } else if (response.status === 401) {
             updateAuthUi(false, state);
         } else if (response.status === 403) {
             patchState({ uiError: '권한 부족 (유저정보)' });
-            setText(dom.statusMsg, '앱 설정에서 유저 정보 조회 권한을 추가해주세요.');
+            setText(document.getElementById('auth-message'), '앱 설정에서 유저 정보 조회 권한을 추가해주세요.');
             dom.statusMsg.className = 'error-msg';
         } else {
-            patchState({ uiError: '연동 에러' });
+            setText(document.getElementById('auth-message'), response.status === 429 ? '요청이 많습니다. 잠시 후 새로고침해 주세요.' : '연동 확인 실패 · 잠시 후 새로고침해 주세요.');
         }
     } catch (_error) {
-        patchState({ uiError: '네트워크 에러', dataSource: 'error' });
+        setText(document.getElementById('auth-message'), '연결을 확인하고 새로고침해 주세요.');
         if (state.channelId) scheduleNextFetch(nextBackoffMs());
     }
 }
 
-async function loadAndShowSettings() {
-    try {
-        const response = await withTimeout(fetchLiveSettings(), FETCH_TIMEOUT_MS);
-        if (response.status === 401) { handleLogout(); return; }
-        if (response.ok) {
-            const data = await response.json();
-            if (data.content) {
-                applySettingsToUi(data.content);
-                lastKnownSettings = extractSettingsSnapshot(data.content);
-            }
-        }
-    } catch (_error) {
-        // silently ignore
-    }
-}
-
-function applySettingsToUi(content) {
-    dom.liveTitleInput.value = content.defaultLiveTitle || '';
-    if (content.category) {
-        dom.categoryTypeSelect.value = content.category.categoryType || 'GAME';
-        dom.liveCategoryIdInput.value = content.category.categoryId || '';
-        dom.categorySearchInput.value = content.category.categoryValue || '';
-        if (content.category.categoryValue) {
-            setText(dom.selectedCategoryName, content.category.categoryValue);
-            dom.selectedCategoryDisplay.classList.remove('is-hidden');
-        } else {
-            setText(dom.selectedCategoryName, '');
-            dom.selectedCategoryDisplay.classList.add('is-hidden');
-        }
-    } else {
-        dom.categoryTypeSelect.value = content.categoryType || 'GAME';
-        dom.liveCategoryIdInput.value = '';
-        dom.categorySearchInput.value = '';
-        setText(dom.selectedCategoryName, '');
-        dom.selectedCategoryDisplay.classList.add('is-hidden');
-    }
-    dom.liveTagsInput.value = (content.tags || []).join(', ');
-}
-
-function extractSettingsSnapshot(content) {
-    return {
-        title: content.defaultLiveTitle || '',
-        categoryType: content.category?.categoryType || content.categoryType || 'GAME',
-        categoryId: content.category?.categoryId || '',
-        categoryValue: content.category?.categoryValue || '',
-        tags: (content.tags || []).join(', ')
-    };
-}
-
-function isSettingsInputFocused() {
-    const active = document.activeElement;
-    return (
-        active === dom.liveTitleInput ||
-        active === dom.categorySearchInput ||
-        active === dom.liveTagsInput ||
-        active === dom.categoryTypeSelect
-    );
-}
-
-async function pollSettingsIfChanged() {
-    if (isSettingsInputFocused() || pollingPaused) return;
-
-    try {
-        const response = await withTimeout(fetchLiveSettings(), FETCH_TIMEOUT_MS);
-        if (response.status === 401) { handleLogout(); return; }
-        if (!response.ok) return;
-
-        const data = await response.json();
-        if (!data.content) return;
-
-        const remote = extractSettingsSnapshot(data.content);
-        const isFirstSync = !lastKnownSettings;
-        if (isFirstSync || !settingsEqual(lastKnownSettings, remote)) {
-            applySettingsToUi(data.content);
-            lastKnownSettings = remote;
-            if (!isFirstSync) {
-                setText(dom.statusMsg, '외부에서 설정이 변경되어 반영했습니다.');
-                dom.statusMsg.className = 'info-msg';
-                setTimeout(() => { setText(dom.statusMsg, ''); }, 3000);
-            }
-        }
-    } catch (_error) {
-        // 폴링 실패는 무시 — 다음 사이클에서 재시도
-    }
-}
-
-function settingsEqual(a, b) {
-    return (
-        a.title === b.title &&
-        a.categoryType === b.categoryType &&
-        a.categoryId === b.categoryId &&
-        a.categoryValue === b.categoryValue &&
-        a.tags === b.tags
-    );
+function endSession(expired = true) {
+    generation++;
+    pausePolling();
+    resetLiveStatusClient();
+    resetBackoff();
+    changeChannel(null);
+    stats = emptyStats();
+    patchState({ ...stats, dataSource: 'server', cacheStatus: '' });
+    updateAuthUi(false, state);
+    setText(document.getElementById('auth-message'), expired ? '세션이 만료되었습니다. 다시 연동해 주세요.' : '');
 }
 
 async function handleLogout() {
-    await logout();
-    pausePolling();
-    pollingPaused = false;
-    resetBackoff();
-    lastKnownSettings = null;
-    updateAuthUi(false, state);
+    endSession(false);
+    dom.loginBtn.disabled = true;
+    try {
+        if (!await logout()) setText(document.getElementById('auth-message'), '연동 해제를 확인하지 못했습니다. 연결 상태를 확인한 후 새로고침해 주세요.');
+    } finally {
+        dom.loginBtn.disabled = false;
+    }
 }
 
 function handleAuthSuccess() {
@@ -362,79 +264,6 @@ dom.refreshStatsBtn.addEventListener('click', async () => {
         dom.refreshStatsBtn.disabled = false;
         dom.refreshStatsBtn.classList.remove('refreshing');
     }, 5000);
-});
-
-dom.saveSettingsBtn.addEventListener('click', async () => {
-    const title = dom.liveTitleInput.value.trim();
-    const categoryType = dom.categoryTypeSelect.value;
-    const categoryId = dom.liveCategoryIdInput.value.trim();
-    const tagsInput = dom.liveTagsInput.value;
-    const tags = tagsInput ? tagsInput.split(',').map((tag) => tag.trim()).filter((tag) => tag) : [];
-
-    const body = { defaultLiveTitle: title, categoryType, tags };
-    if (categoryId) body.categoryId = categoryId;
-
-    dom.saveSettingsBtn.disabled = true;
-    setText(dom.statusMsg, '업데이트 중...');
-    dom.statusMsg.className = '';
-
-    try {
-        const response = await updateLiveSettings(body);
-        if (response.ok) {
-            lastKnownSettings = {
-                title,
-                categoryType,
-                categoryId,
-                categoryValue: dom.categorySearchInput.value.trim(),
-                tags: tagsInput
-            };
-            setText(dom.statusMsg, '방송 설정이 업데이트 되었습니다.');
-            dom.statusMsg.className = 'success-msg';
-        } else {
-            let errorDetails = '';
-            try {
-                const errPayload = await response.json();
-                if (errPayload.message) errorDetails = ` (${errPayload.message})`;
-            } catch (_e) {}
-            setText(dom.statusMsg, `업데이트 실패${errorDetails} (권한/입력값 확인)`);
-            dom.statusMsg.className = 'error-msg';
-        }
-    } catch (_error) {
-        setText(dom.statusMsg, '오류가 발생했습니다.');
-        dom.statusMsg.className = 'error-msg';
-    } finally {
-        dom.saveSettingsBtn.disabled = false;
-        setTimeout(() => { setText(dom.statusMsg, ''); }, 3000);
-    }
-});
-
-let searchTimeout = null;
-
-dom.categorySearchInput.addEventListener('input', (e) => {
-    const query = e.target.value.trim();
-    if (!query) {
-        dom.liveCategoryIdInput.value = '';
-        dom.selectedCategoryDisplay.classList.add('is-hidden');
-        setText(dom.selectedCategoryName, '');
-        dom.categorySearchResults.classList.add('is-hidden');
-        return;
-    }
-    if (searchTimeout) clearTimeout(searchTimeout);
-    searchTimeout = setTimeout(async () => {
-        try {
-            const data = await searchCategories(query);
-            const results = data?.content?.data || data?.data || [];
-            renderCategoryResults(results);
-        } catch (_error) {
-            // silently ignore
-        }
-    }, 300);
-});
-
-document.addEventListener('click', (e) => {
-    if (!dom.categorySearchInput.contains(e.target) && !dom.categorySearchResults.contains(e.target)) {
-        dom.categorySearchResults.classList.add('is-hidden');
-    }
 });
 
 const LEGACY_HOSTNAMES = ['chzzk-statistics-dock.pages.dev'];
@@ -472,15 +301,8 @@ function initialize() {
     setupMigrationNotice();
     setupHideValuesFeature(state);
     setupConnectionWatchers();
-
-    try {
-        const savedId = localStorage.getItem('chzzkChannelId');
-        if (savedId && /^[a-f0-9]{10,64}$/i.test(savedId)) {
-            patchState({ channelId: savedId });
-        } else if (savedId) {
-            localStorage.removeItem('chzzkChannelId');
-        }
-    } catch (_e) {}
+    setupDashboard();
+    setupEditor(endSession);
 
     if (handleOAuthReturn(handleAuthSuccess)) return;
 
@@ -490,11 +312,9 @@ function initialize() {
 
 function startSettingsPolling() {
     stopSettingsPolling();
-    if (pollingPaused) return;
-
-    globals.settingsPollingTimeout = setInterval(() => {
-        pollSettingsIfChanged();
-    }, SETTINGS_POLL_INTERVAL_MS);
+    if (pollingPaused || !state.channelId || currentVisibilityState() === 'hidden') return;
+    syncSettings();
+    globals.settingsPollingTimeout = setInterval(syncSettings, SETTINGS_POLL_INTERVAL_MS);
 }
 
 function stopSettingsPolling() {

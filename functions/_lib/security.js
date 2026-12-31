@@ -12,7 +12,6 @@ const OAUTH_NEXT_COOKIE_NAME = 'oauth_next';
 const SESSION_KEY_PREFIX = 'session:';
 const RATE_LIMIT_KEY_PREFIX = 'rl:';
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
-const ACCESS_TOKEN_TTL_SECONDS = 60 * 60; // 1 hour fallback
 const CSRF_STATE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const CSRF_STATE_TTL_SECONDS = 5 * 60;
 const CSRF_STATE_CLOCK_SKEW_MS = 30 * 1000;
@@ -275,12 +274,6 @@ export function appendSetCookie(headers, cookie) {
   headers.append('Set-Cookie', cookie);
 }
 
-function normalizeTokenTtl(seconds, fallback) {
-  const n = Number(seconds);
-  if (!Number.isFinite(n) || n <= 0) return fallback;
-  return Math.min(Math.floor(n), SESSION_TTL_SECONDS);
-}
-
 export function readTokenCookies(request) {
   const cookies = parseCookies(request);
   const accessToken = cookies[ACCESS_COOKIE_NAME] || '';
@@ -289,32 +282,6 @@ export function readTokenCookies(request) {
     accessToken: accessToken || null,
     refreshToken: refreshToken || null
   };
-}
-
-export function attachTokenCookies(headers, {
-  accessToken,
-  refreshToken,
-  accessMaxAge = ACCESS_TOKEN_TTL_SECONDS,
-  refreshMaxAge = SESSION_TTL_SECONDS
-} = {}) {
-  if (typeof accessToken === 'string' && accessToken) {
-    appendSetCookie(
-      headers,
-      buildAuthCookie(ACCESS_COOKIE_NAME, accessToken, {
-        maxAge: normalizeTokenTtl(accessMaxAge, ACCESS_TOKEN_TTL_SECONDS),
-        path: AUTH_COOKIE_PATH
-      })
-    );
-  }
-  if (typeof refreshToken === 'string' && refreshToken) {
-    appendSetCookie(
-      headers,
-      buildAuthCookie(REFRESH_COOKIE_NAME, refreshToken, {
-        maxAge: normalizeTokenTtl(refreshMaxAge, SESSION_TTL_SECONDS),
-        path: AUTH_COOKIE_PATH
-      })
-    );
-  }
 }
 
 export function clearTokenCookies(headers) {
@@ -481,12 +448,6 @@ export function attachSessionCookies(headers, session) {
       sameSite: 'Lax'
     })
   );
-  attachTokenCookies(headers, {
-    accessToken: session.data?.accessToken,
-    refreshToken: session.data?.refreshToken,
-    accessMaxAge: session.data?.expiresIn || ACCESS_TOKEN_TTL_SECONDS,
-    refreshMaxAge: SESSION_TTL_SECONDS
-  });
 }
 
 export function clearSessionCookies(headers) {

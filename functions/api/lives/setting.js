@@ -1,3 +1,4 @@
+import { authorizedFetch } from '../../_lib/authorized-fetch.js';
 import {
   applyDefaultSecurityHeaders,
   checkRateLimit,
@@ -120,7 +121,6 @@ export async function onRequest(context) {
   const fetchOptions = {
     method: request.method,
     headers: {
-      'Authorization': `Bearer ${accessToken}`,
       'Content-Type': 'application/json',
       'Accept': 'application/json'
     }
@@ -170,8 +170,9 @@ export async function onRequest(context) {
   let upstream;
   let payload;
   try {
-    upstream = await fetch(apiUrl, fetchOptions);
-    payload = await upstream.json();
+    upstream = await authorizedFetch(env, session, apiUrl, fetchOptions);
+    const raw = await upstream.text();
+    payload = raw ? JSON.parse(raw) : { code: upstream.status };
   } catch (_e) {
     logSecurityEvent('lives_setting_upstream_error', { path: safePath(request) });
     return jsonResponse({ message: 'Upstream error' }, {
@@ -184,7 +185,7 @@ export async function onRequest(context) {
   headers.set('Content-Type', 'application/json; charset=UTF-8');
   withNoStore(headers);
   applyDefaultSecurityHeaders(headers);
-  return new Response(JSON.stringify(payload), { status: upstream.status, headers });
+  return new Response(upstream.status === 204 ? null : JSON.stringify(payload), { status: upstream.status, headers });
 }
 
 export async function onRequestOptions(context) {

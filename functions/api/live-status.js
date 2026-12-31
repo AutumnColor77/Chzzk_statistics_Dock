@@ -1,3 +1,4 @@
+import { sampleLiveRequest } from '../_lib/metrics.js';
 import {
   applyDefaultSecurityHeaders,
   checkRateLimit,
@@ -83,7 +84,9 @@ async function fetchFromOrigin(channelId) {
       throw new Error(`Origin API error: ${response.status}`);
     }
 
-    return response.json();
+    const data = await response.json();
+    if (data?.code !== 200 || !data.content?.status) throw new Error('Unexpected status response');
+    return { ...data, collectedAt: Date.now() };
   }
 
   const error = new Error(`Origin API error: ${lastStatus || 502}`);
@@ -150,7 +153,7 @@ function jsonBody(data, request, env, cacheStatus, { cacheable = true } = {}) {
 
 function liveStatusDataSame(left, right) {
   try {
-    return JSON.stringify(left) === JSON.stringify(right);
+    return JSON.stringify({ ...left, collectedAt: undefined }) === JSON.stringify({ ...right, collectedAt: undefined });
   } catch (_e) {
     return false;
   }
@@ -175,6 +178,12 @@ async function putLiveStatusCache(kv, cacheKey, data, previous, loaded) {
 }
 
 export async function onRequest(context) {
+  const response = await handleStatus(context);
+  sampleLiveRequest(context, response);
+  return response;
+}
+
+async function handleStatus(context) {
   const { request, env } = context;
 
   if (request.method !== 'GET') {
@@ -246,6 +255,7 @@ export async function onRequest(context) {
     if (!force && kv) {
       cached = await kv.get(cacheKey, { type: 'json' });
       if (cached && cached.timestamp && cached.data) {
+        cached.data.collectedAt ??= cached.timestamp;
         const age = now - cached.timestamp;
         if (age < FRESH_DURATION_MS) {
           context.waitUntil(putEdgeCache(channelId, cached.data));
@@ -265,7 +275,7 @@ export async function onRequest(context) {
       try {
         const fallback = await kv.get(cacheKey, { type: 'json' });
         if (fallback?.data) {
-          return jsonBody(fallback.data, request, env, error?.status === 429 ? 'STALE_429' : 'ERROR');
+          return jsonBody({ ...fallback.data, collectedAt: fallback.data.collectedAt ?? fallback.timestamp }, request, env, error?.status === 429 ? 'STALE_429' : 'ERROR');
         }
       } catch (_e) {
         // ignore

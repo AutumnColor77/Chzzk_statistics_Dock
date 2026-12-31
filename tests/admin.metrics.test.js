@@ -62,6 +62,9 @@ describe('GET /api/admin/metrics', () => {
     expect(body.today).toBeTruthy();
     expect(Array.isArray(body.days)).toBe(true);
     expect(body.days.length).toBe(30);
+    expect(body.liveRequests).toMatchObject({
+      samples: 0, estimatedRequests: 0, hits: 0, errors: 0
+    });
     expect(JSON.stringify(body)).not.toMatch(TEST_CHANNEL_ID);
   });
 

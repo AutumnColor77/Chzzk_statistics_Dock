@@ -123,3 +123,25 @@ jobs:
             --project-name=cheese-stick-dock \
             --branch="${GITHUB_REF_NAME}" \
             --commit-dirty=true
+
+  announce:
+    needs: deploy
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify production notes and announce
+        env:
+          BEFORE: ${{ github.event.before }}
+          SEND: 'true'
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: node scripts/discord-release.js

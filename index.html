@@ -6,9 +6,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <title>Cheese Stick Dock</title>
-    <link rel="icon" type="image/png" href="icon_green.png">
-    <link rel="apple-touch-icon" href="icon_green.png">
-    <link rel="stylesheet" href="style.css">
+    <link rel="icon" type="image/png" href="assets/icons/icon_green.png">
+    <link rel="apple-touch-icon" href="assets/icons/icon_green.png">
+    <link rel="stylesheet" href="assets/style.css">
 </head>
 
 <body>
@@ -17,23 +17,31 @@
 
         <div id="auth-section" class="glass-panel">
             <div class="auth-header">
-                <img class="auth-icon" src="icon_green.png" width="48" height="48" alt="Cheese Stick Dock">
+                <img class="auth-icon" src="assets/icons/icon_green.png" width="48" height="48" alt="Cheese Stick Dock">
                 <h2>Cheese Stick Dock</h2>
             </div>
             <p class="auth-desc">방송 정보와 귀중한 통계를 보려면<br />치지직 계정 연동과 승인이 필요합니다.</p>
             <button id="chzzk-login-btn" class="chzzk-btn chzzk-btn-glow">치지직 계정 연동하기</button>
-            <p class="auth-notice">개인정보와 인증 토큰은 별도로 저장되지 않아 안전합니다.<br />최적의 성능을 위해 설정 데이터만 일시적으로 캐싱됩니다.</p>
+            <p class="auth-notice">연동 정보는 서버 세션과 쿠키에 저장됩니다.<br>프리셋과 관측 통계는 이 기기에 저장됩니다.</p>
+            <p id="auth-message" role="status"></p>
         </div>
 
         <div id="dashboard-section" class="dashboard-section is-hidden">
             <div class="dashboard-header">
                 <div class="header-title">
-                    <img class="header-logo" src="icon_green.png" width="34" height="34" alt="">
+                    <img class="header-logo" src="assets/icons/icon_green.png" width="34" height="34" alt="">
                     <span id="header-channel-name">Cheese Stick Dock</span>
                 </div>
             </div>
 
-            <div id="settings-panel" class="glass-panel">
+            <div class="dock-row toolbar">
+                <div class="dock-row live-info">
+                    <span id="clock"></span>
+                    <span class="freshness" role="status" hidden><span class="status-dot"></span><span id="freshness"></span></span>
+                </div>
+                <label>글자 크기 <select id="size"><option value="small">작게</option><option value="normal">기본</option><option value="large">크게</option></select></label>
+            </div>
+            <section id="settings-panel" class="glass-panel" aria-label="방송 설정">
                 <div class="setting-item">
                     <label for="live-title-input">방송 제목</label>
                     <input type="text" id="live-title-input" class="modern-input" maxlength="100"
@@ -60,6 +68,7 @@
                         <span class="badge-dot"></span><span id="selected-category-name"></span>
                     </div>
                 </div>
+                <div id="recent" class="dock-row" aria-label="최근 카테고리"></div>
                 <div class="setting-item">
                     <label for="live-tags-input">태그 (쉼표로 구분)</label>
                     <input type="text" id="live-tags-input" class="modern-input" maxlength="320"
@@ -69,9 +78,25 @@
                 <div class="action-buttons">
                     <button id="save-live-settings" class="chzzk-btn">설정 업데이트</button>
                 </div>
-                <p id="settings-status-msg"></p>
-            </div>
+                <div id="conflict" hidden>외부 변경이 있습니다. 초안을 유지했습니다.
+                    <button id="use-remote">초안 버리고 외부 설정 불러오기</button>
+                </div>
+                <p id="settings-status-msg" role="status"></p>
+                <div id="presets" aria-label="방송 프리셋"></div>
+                <details class="presets">
+                    <summary>프리셋 추가·수정</summary>
+                    <div class="dock-row">
+                        <input class="modern-input" id="preset-name" maxlength="30" aria-label="프리셋 이름" placeholder="프리셋 이름">
+                        <button id="add-preset">저장</button>
+                    </div>
+                    <small>같은 이름으로 저장하면 수정됩니다. 버튼을 드래그해 순서를 바꿀 수 있습니다.</small>
+                </details>
+            </section>
 
+            <div class="dock-row stats-heading">
+                <strong title="독에서 관측한 표본 기준입니다. 팔로워 증감은 첫 관측값과 비교합니다.">방송 통계</strong>
+                <button id="privacy">전체 가리기</button>
+            </div>
             <div id="stats-container">
                 <div class="stat-item" id="concurrent-viewers-item">
                     <span class="label">동시 시청자</span>
@@ -82,7 +107,7 @@
                     <span class="value" id="peak-viewers">0</span>
                 </div>
                 <div class="stat-item" id="average-viewers-item">
-                    <span class="label">평균 시청자</span>
+                    <span class="label">관측 평균 시청자</span>
                     <span class="value" id="average-viewers">0</span>
                 </div>
                 <div class="stat-item" id="followers-item">
@@ -99,6 +124,32 @@
                 </svg>
                 <span>통계 새로고침</span>
             </button>
+
+            <section class="glass-panel" id="trend" hidden>
+                <strong id="trend-label">동시 시청자 추이 · 최근 30분</strong>
+                <div id="trend-summary"></div>
+                <div class="chart">
+                <div class="scale"><span id="scale-max"></span><span>0명</span></div>
+                <div>
+                <svg viewBox="0 0 300 60" role="img" aria-labelledby="trend-label">
+                    <path d="M0 3H300 M0 30H300 M0 57H300" stroke="#394553" stroke-width="1"/>
+                    <circle id="latest" r="3" fill="currentColor"/>
+                    <polyline id="plot" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <div class="timeline"><span>30분 전</span><span>15분 전</span><span>현재</span></div>
+                </div></div>
+            </section>
+            <details class="glass-panel" id="report" hidden>
+                <summary>최근 방송 리포트</summary>
+                <dl class="report-grid">
+                    <div class="report-start"><dt id="report-start-label">방송 시작</dt><dd id="report-start"></dd></div>
+                    <div><dt id="report-time-label">방송 시간</dt><dd id="report-time"></dd></div>
+                    <div><dt>팔로워 증감</dt><dd id="report-delta"></dd></div>
+                    <div><dt>최고 시청자</dt><dd id="report-peak"></dd></div>
+                    <div><dt>평균 시청자</dt><dd id="report-average"></dd></div>
+                </dl>
+                <button id="export">CSV 다운로드</button>
+            </details>
 
             <button id="chzzk-logout-btn" class="secondary-btn">연동 해제 및 로그아웃</button>
         </div>

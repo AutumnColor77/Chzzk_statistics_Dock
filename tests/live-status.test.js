@@ -58,6 +58,21 @@ describe('GET /api/live-status', () => {
     expect(response.headers.get('X-Cache')).toBeTruthy();
   });
 
+  it('preserves the original collection time across edge and KV hits', async () => {
+    restoreFetch = mockOriginLiveStatus();
+    const get = async () => {
+      const ctx = createContext(apiRequest('/api/live-status?channelId=0123456789aaaaaa'), env);
+      const res = await liveStatus(ctx);
+      await ctx.flush();
+      return [res.headers.get('X-Cache'), (await jsonOf(res)).collectedAt];
+    };
+    const [, time] = await get();
+    expect(time).toBeGreaterThan(0);
+    expect(await get()).toEqual(['EDGE', time]);
+    globalThis.__resetEdgeCache();
+    expect(await get()).toEqual(['HIT', time]);
+  });
+
   it('does not cache 5xx live-status failures', async () => {
     let originCalls = 0;
     const original = globalThis.fetch;

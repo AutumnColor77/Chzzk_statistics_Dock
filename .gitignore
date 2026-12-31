@@ -11,6 +11,9 @@ yarn-error.log*
 # Environment Variables
 .env
 .env.local
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
 .env.development.local
 .env.test.local
 .env.production.local

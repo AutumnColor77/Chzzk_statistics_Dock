@@ -92,7 +92,8 @@ async function requestLiveStatus(channelId, force) {
 
         const data = await response.json();
         const cacheStatus = response.headers.get('X-Cache') || 'UNKNOWN';
-        saveToLocalCache(channelId, data);
+        if (data?.code !== 200 || !data.content?.status) throw new Error('Invalid status');
+        if (!['ERROR', 'STALE_429', 'STALE'].includes(cacheStatus)) saveToLocalCache(channelId, data);
         noteLiveStatusSuccess();
         return { data, source: 'server', cacheStatus };
     } finally {
@@ -141,13 +142,14 @@ export async function fetchUserChannel() {
 }
 
 export async function fetchLiveSettings() {
-    return fetch('/api/lives/setting', { credentials: 'same-origin' });
+    return fetch('/api/lives/setting', { signal: AbortSignal.timeout(12000), credentials: 'same-origin' });
 }
 
 export async function updateLiveSettings(body) {
     const csrfToken = getCsrfTokenOrThrow();
     return fetch('/api/lives/setting', {
         method: 'PATCH',
+        signal: AbortSignal.timeout(12000),
         credentials: 'same-origin',
         headers: {
             'Content-Type': 'application/json',
@@ -165,7 +167,7 @@ export async function searchCategories(query) {
     if (res.ok) {
         return res.json();
     }
-    throw new Error('Search failed');
+    throw Object.assign(new Error('Search failed'), { status: res.status });
 }
 
 export async function revokeToken() {
@@ -177,11 +179,13 @@ export async function revokeToken() {
         return;
     }
     try {
-        await fetch('/api/auth/revoke', {
+        const response = await fetch('/api/auth/revoke', {
+            signal: AbortSignal.timeout(12000),
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'X-CSRF-Token': csrfToken }
         });
+        return response.ok;
     } catch (_e) {
         // revoke 실패해도 로컬 로그아웃은 진행
     }

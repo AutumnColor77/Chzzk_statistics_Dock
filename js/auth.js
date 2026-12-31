@@ -31,8 +31,9 @@ export function login() {
 }
 
 export async function logout() {
-    await revokeToken();
+    const revoked = await revokeToken();
     clearLocalSessionState();
+    return revoked;
 }
 
 /**

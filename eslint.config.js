@@ -4,7 +4,7 @@ import globals from 'globals';
 export default [
   js.configs.recommended,
   {
-    files: ['js/**/*.js', 'functions/**/*.js', 'tests/**/*.js', 'eslint.config.js', 'vitest.config.js'],
+    files: ['js/**/*.js', 'scripts/**/*.js', 'functions/**/*.js', 'tests/**/*.js', 'eslint.config.js', 'vitest.config.js'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',

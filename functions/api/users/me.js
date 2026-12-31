@@ -1,3 +1,4 @@
+import { authorizedFetch } from '../../_lib/authorized-fetch.js';
 import {
   applyDefaultSecurityHeaders,
   checkRateLimit,
@@ -49,10 +50,9 @@ export async function onRequest(context) {
   let upstream;
   let payload;
   try {
-    upstream = await fetch('https://openapi.chzzk.naver.com/open/v1/users/me', {
+    upstream = await authorizedFetch(env, session, 'https://openapi.chzzk.naver.com/open/v1/users/me', {
       method: 'GET',
       headers: {
-        'Authorization': `Bearer ${accessToken}`,
         'Accept': 'application/json'
       }
     });
@@ -66,7 +66,7 @@ export async function onRequest(context) {
 
   const channelId = extractChannelId(payload);
   if (upstream.ok && channelId) {
-    context.waitUntil(
+    if (session.data.channelId !== channelId) context.waitUntil(
       updateSession(env, session.sessionId, { channelId }).catch(() => {})
     );
     scheduleDailyActiveUser(context, env, channelId);

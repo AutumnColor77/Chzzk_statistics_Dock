@@ -17,6 +17,7 @@ import {
   isAdminChannelId,
   isAdminConfigured,
   readDailyMetrics,
+  readLiveRequests,
   resolveSessionChannelId
 } from '../../_lib/metrics.js';
 
@@ -91,7 +92,10 @@ export async function onRequest(context) {
     });
   }
 
-  const metrics = await readDailyMetrics(env);
+  const [metrics, liveRequests] = await Promise.all([
+    readDailyMetrics(env), readLiveRequests(env).catch(() => null)
+  ]);
+  metrics.liveRequests = liveRequests;
   return jsonResponse(metrics, {
     status: 200, request, env, methods: ALLOW_METHODS, allowHeaders: ALLOW_HEADERS
   });

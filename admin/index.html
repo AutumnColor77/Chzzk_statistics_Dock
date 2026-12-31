@@ -8,8 +8,8 @@
     <meta name="robots" content="noindex, nofollow">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; script-src-elem 'self'; script-src-attr 'none'; style-src 'self'; style-src-attr 'none'; img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; frame-src 'none'; worker-src 'none'; media-src 'none'; manifest-src 'self'; upgrade-insecure-requests">
     <title>일일 사용자 지표</title>
-    <link rel="icon" type="image/png" href="/icon_green.png">
-    <link rel="stylesheet" href="/style.css">
+    <link rel="icon" type="image/png" href="/assets/icons/icon_green.png">
+    <link rel="stylesheet" href="/assets/style.css">
 </head>
 
 <body class="admin-body">
@@ -18,7 +18,7 @@
 
         <div id="admin-auth" class="glass-panel admin-card is-hidden">
             <div class="auth-header">
-                <img class="auth-icon" src="/icon_green.png" width="48" height="48" alt="">
+                <img class="auth-icon" src="/assets/icons/icon_green.png" width="48" height="48" alt="">
                 <h2>운영자 확인</h2>
             </div>
             <p class="auth-desc">이 페이지는 운영자만 볼 수 있습니다.<br />치지직 계정으로 로그인해 주세요.</p>
@@ -27,7 +27,7 @@
 
         <div id="admin-forbidden" class="glass-panel admin-card is-hidden">
             <div class="auth-header">
-                <img class="auth-icon" src="/icon_red.png" width="48" height="48" alt="">
+                <img class="auth-icon" src="/assets/icons/icon_red.png" width="48" height="48" alt="">
                 <h2>접근할 수 없습니다</h2>
             </div>
             <p class="auth-desc">로그인한 계정이 운영자 채널과 다릅니다.<br />본인 치지직 계정으로 다시 로그인해 주세요.</p>
@@ -40,9 +40,10 @@
         <div id="admin-dashboard" class="admin-dashboard is-hidden">
             <header class="admin-header">
                 <div class="header-title">
-                    <img class="header-logo" src="/icon_green.png" width="34" height="34" alt="">
+                    <img class="header-logo" src="/assets/icons/icon_green.png" width="34" height="34" alt="">
                     <span>일일 사용자 지표</span>
                 </div>
+                <p id="live-requests" class="admin-timezone"></p>
                 <p class="admin-timezone" id="admin-timezone">한국 시간(KST) 기준 · 로그인 사용자만 집계</p>
             </header>
 

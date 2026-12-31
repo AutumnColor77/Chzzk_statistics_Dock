@@ -1,3 +1,4 @@
+import { authorizedFetch } from './authorized-fetch.js';
 import { timingSafeEqual, updateSession } from './security.js';
 
 export const CHANNEL_ID_PATTERN = /^[a-f0-9]{10,64}$/i;
@@ -117,10 +118,9 @@ export async function resolveSessionChannelId(env, session) {
 
   let payload;
   try {
-    const upstream = await fetch(CHZZK_USERS_ME, {
+    const upstream = await authorizedFetch(env, session, CHZZK_USERS_ME, {
       method: 'GET',
       headers: {
-        Authorization: `Bearer ${accessToken}`,
         Accept: 'application/json'
       }
     });
@@ -366,4 +366,25 @@ export async function readDailyMetrics(env, days = HISTORY_DAYS, offset = 0, opt
     totals: { uniqueUsers },
     days: history
   };
+}
+
+// One anonymous KV marker per sampled request. Count via list, without per-key reads.
+export function sampleLiveRequest(context, response) {
+  const kv = getMetricsKv(context.env);
+  if (!kv || Math.random() >= 0.01) return;
+  const cache = response.headers.get('X-Cache');
+  const hit = ['EDGE', 'HIT', 'STALE', 'STALE_429', 'ERROR'].includes(cache);
+  const error = !response.ok || ['ERROR', 'STALE_429'].includes(cache);
+  const key = `metrics:live:${kstDateString()}:${Number(hit)}${Number(error)}:${crypto.randomUUID()}`;
+  context.waitUntil(kv.put(key, '1', { expirationTtl: 172800 }).catch(() => {}));
+}
+
+export async function readLiveRequests(env) {
+  const kv = getMetricsKv(env);
+  if (!kv) return null;
+  const prefix = `metrics:live:${kstDateString()}:`;
+  const keys = await listKeyNames(kv, prefix);
+  const hits = keys.filter(key => key[prefix.length] === '1').length;
+  const errors = keys.filter(key => key[prefix.length + 1] === '1').length;
+  return { samples: keys.length, estimatedRequests: keys.length * 100, hits, errors };
 }

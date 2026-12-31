@@ -122,6 +122,11 @@ function renderTable(days) {
 }
 
 function renderMetrics(data) {
+    const ops = data.liveRequests;
+    const percent = n => (100 * n / ops.samples).toFixed(1) + '%';
+    setText(document.getElementById('live-requests'), ops?.samples
+        ? `오늘 방송 상태 API · 약 ${formatNumber(ops.estimatedRequests)}회 · 캐시 적중 ${percent(ops.hits)} · 오류 ${percent(ops.errors)} (1% 표본 ${ops.samples}건)`
+        : '오늘 방송 상태 API · 표본 대기 중');
     const today = data.today || {};
     const days = Array.isArray(data.days) ? data.days : [];
     const summaryKey = [
