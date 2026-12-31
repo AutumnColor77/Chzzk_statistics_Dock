@@ -74,8 +74,8 @@ async function fetchChzzkData(force = false) {
             stats = next;
             writeLocal('dock:stats:' + state.channelId, stats);
         }
-        const stale = ['STALE', 'STALE_429', 'ERROR'].includes(result.cacheStatus);
-        patchState({ ...stats, dataSource: stale ? 'local-cache' : result.source,
+        const fallback = ['STALE_429', 'ERROR'].includes(result.cacheStatus);
+        patchState({ ...stats, dataSource: fallback ? 'local-cache' : result.source,
             cacheStatus: result.cacheStatus, uiError: null });
     } catch {
         if (epoch === generation) patchState({ dataSource: 'error', cacheStatus: '' });

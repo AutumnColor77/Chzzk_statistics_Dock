@@ -31,6 +31,15 @@ it('ignores duplicate or older snapshots, cache fallback and invalid responses',
     expect(observe(stats, sample(40, 10)).averageViewers).toBe(15);
 });
 
+it('counts a newer background sample once and waits for confirmed close', () => {
+    const first = observe(emptyStats(), sample(10, 20));
+    const next = { ...sample(20, 30), cacheStatus: 'STALE' };
+    const stats = observe(first, next);
+    expect(stats.averageViewers).toBe(25);
+    expect(observe(stats, sample(20, 30))).toBe(stats);
+    expect(observe(stats, { ...sample(30, null), cacheStatus: 'STALE' })).toBe(stats);
+});
+
 it('separates broadcasts with and without an observed close', () => {
     const first = observe(emptyStats(), sample(10, 200));
     const second = observe(first, sample(20, 5, { liveId: 8 }));

@@ -32,7 +32,9 @@ export function observe(prev, result) {
     if (data.code !== 200 || (!live && content?.status !== 'CLOSE') ||
         (live && !count(content.concurrentUserCount))) throw new Error('Invalid live status');
 
-    const stale = source === 'local-cache' || ['ERROR', 'STALE_429', 'STALE'].includes(cacheStatus);
+    const stale = source === 'local-cache' || ['ERROR', 'STALE_429'].includes(cacheStatus);
+    // A background refresh can carry a newer sample, but cannot confirm the end of a live.
+    if (cacheStatus === 'STALE' && !live && prev.broadcast) return prev;
     const at = data.collectedAt;
     if (!Number.isFinite(at) || at <= prev.collectedAt || (stale && (prev.collectedAt || !live))) return prev;
     const followers = count(content.followerCount) ? content.followerCount : null;

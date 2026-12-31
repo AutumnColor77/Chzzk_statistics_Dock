@@ -295,7 +295,7 @@ async function handleStatus(context) {
         }
         if (age < STALE_DURATION_MS) {
           context.waitUntil(refreshCache(kv, cacheKey, channelId, cached));
-          return jsonBody(cached.data, request, env, 'STALE');
+          return jsonBody(cached.data, request, env, 'STALE', { cacheable: false });
         }
       }
     }

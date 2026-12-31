@@ -20,7 +20,7 @@ try {
         const path = url.pathname;
         const json = content => route.fulfill({ json: { code: 200, content } });
         if (path === '/api/users/me') return json({ channelId });
-        if (path === '/api/live-status') return route.fulfill({ json: {
+        if (path === '/api/live-status') return route.fulfill({ headers: { 'X-Cache': closed ? 'MISS' : 'STALE' }, json: {
             code: 200, collectedAt: ++time, content: { status: closed ? 'CLOSE' : 'OPEN',
                 liveId: 45, concurrentUserCount: 123, followerCount: 480 }
         } });
@@ -41,6 +41,8 @@ try {
     await page.goto(origin);
     await page.waitForFunction(() => document.querySelector('#live-title-input').value === 'original');
     assert.equal(await page.textContent('#average-viewers'), '123');
+    assert.equal(await page.isVisible('.freshness'), false);
+    assert.equal(await page.getAttribute('.header-logo', 'src'), 'assets/icons/icon_green.png');
     await page.click('#privacy');
     assert.equal(await page.textContent('#average-viewers'), '가려짐');
     assert.equal(await page.isVisible('#trend'), false);

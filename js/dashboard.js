@@ -13,7 +13,7 @@ function tick() {
     if (!state.channelId || document.hidden) return;
     const { broadcast, dataSource, cacheStatus } = state;
     const now = Date.now();
-    const warning = { STALE: '캐시 갱신 중', STALE_429: '요청 제한 · 캐시', ERROR: '조회 실패 · 캐시' };
+    const warning = { STALE_429: '요청 제한 · 캐시', ERROR: '조회 실패 · 캐시' };
     const status = !state.online ? '연결 끊김' : dataSource === 'error' ? '재연결 중' :
         warning[cacheStatus] || (dataSource === 'local-cache' ? '기기 캐시' : '');
     el('freshness').textContent = status;
