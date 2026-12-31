@@ -1,7 +1,7 @@
 import { state, globals, patchState, getPollingIntervalMs } from './state.js';
 import { fetchLiveStatus, fetchUserChannel, getLiveStatusRetryDelayMs, resetLiveStatusClient } from './api.js';
 import { login, logout, handleOAuthReturn } from './auth.js';
-import { dom, updateUi, updateAuthUi, setupHideValuesFeature } from './ui.js';
+import { dom, updateUi, updateAuthUi } from './ui.js';
 import { setText } from './dom-safe.js';
 import { emptyStats, observe, restoreStats, writeLocal } from './statistics.js';
 import { setupDashboard, loadPreferences } from './dashboard.js';
@@ -299,7 +299,6 @@ function setupMigrationNotice() {
 
 function initialize() {
     setupMigrationNotice();
-    setupHideValuesFeature(state);
     setupConnectionWatchers();
     setupDashboard();
     setupEditor(endSession);

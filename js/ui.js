@@ -75,7 +75,7 @@ export function updateUi(nextState = state, _customErrorMsg, changedKeys) {
         const deps = STAT_DEPENDENCIES[key];
         if (!forceAll && deps && !shouldPaint(changedKeys, deps)) return;
 
-        if (dom.dashboardSection.classList.contains('private') || item.classList.contains('value-hidden')) {
+        if (item.classList.contains('value-hidden')) {
             setText(valueEl, '가려짐');
         } else {
             setText(valueEl, formatStatValue(nextState, key));
@@ -158,30 +158,6 @@ export function renderCategoryResults(results, onSelect) {
 
 function toInputText(value) {
     return String(value == null ? '' : value);
-}
-
-export function setupHideValuesFeature(nextState) {
-    dom.statItems.forEach((item) => {
-        const storageKey = `value-hidden-${item.id}`;
-        let isHidden = false;
-        try { isHidden = localStorage.getItem(storageKey) === 'true'; } catch (_e) {}
-
-        toggleClass(item, 'value-hidden', isHidden);
-
-        item.tabIndex = 0;
-        item.setAttribute('role', 'button');
-        item.onkeydown = e => {
-            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); item.click(); }
-        };
-        item.addEventListener('click', () => {
-            if (dom.dashboardSection.classList.contains('private')) return;
-            const shouldHide = !item.classList.contains('value-hidden');
-            toggleClass(item, 'value-hidden', shouldHide);
-            try { localStorage.setItem(storageKey, shouldHide); } catch (_e) {}
-            updateUi(nextState);
-            document.dispatchEvent(new Event('dock-privacy'));
-        });
-    });
 }
 
 subscribe((changedKeys, nextState) => {

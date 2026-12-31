@@ -7,7 +7,7 @@ const el = id => document.getElementById(id);
 const ids = Array.from(dom.statItems, item => item.id);
 let prefs, key;
 const signed = n => n == null ? '—' : n.toLocaleString('ko-KR', { signDisplay: 'exceptZero' });
-const hidden = id => prefs.private || el(id).hidden || el(id).classList.contains('value-hidden');
+const hidden = id => el(id).hidden || el(id).classList.contains('value-hidden');
 
 function tick() {
     if (!state.channelId || document.hidden) return;
@@ -18,8 +18,7 @@ function tick() {
         warning[cacheStatus] || (dataSource === 'local-cache' ? '기기 캐시' : '');
     el('freshness').textContent = status;
     el('freshness').parentElement.hidden = !status;
-    el('clock').textContent = broadcast ? (prefs.private ? 'LIVE' :
-        (broadcast.observed ? '관측 ' : 'LIVE ') + duration(now - broadcast.start)) :
+    el('clock').textContent = broadcast ? ((broadcast.observed ? '관측 ' : 'LIVE ') + duration(now - broadcast.start)) :
         state.liveStatus === 'CLOSE' ? '오프라인' : '확인 중';
 }
 
@@ -79,10 +78,18 @@ function download() {
 }
 
 function apply() {
-    dom.dashboardSection.classList.toggle('private', prefs.private);
     dom.dashboardSection.dataset.size = prefs.size;
-    el('privacy').textContent = prefs.private ? '가리기 해제' : '전체 가리기';
-    for (const id of prefs.order) dom.statsContainer.append(el(id));
+    for (const item of dom.statItems) {
+        const masked = prefs.masked.includes(item.id);
+        item.classList.toggle('value-hidden', masked);
+        item.setAttribute('aria-pressed', String(masked));
+    }
+    el('privacy').textContent = prefs.masked.length === ids.length ? '전체 가리기 해제' : '전체 가리기';
+    prefs.order.forEach((id, index) => {
+        if (dom.statsContainer.children[index].id !== id) {
+            dom.statsContainer.insertBefore(el(id), dom.statsContainer.children[index]);
+        }
+    });
     updateUi();
     render();
 }
@@ -97,7 +104,9 @@ export function loadPreferences(channel) {
     const saved = readLocal(key, {});
     const order = Array.isArray(saved.order) ? saved.order : [];
     prefs = {
-        size: saved.size || 'normal', private: !!saved.private,
+        size: saved.size || 'normal',
+        masked: ids.filter(id => saved.private || (Array.isArray(saved.masked)
+            ? saved.masked.includes(id) : readLocal('value-hidden-' + id, false))),
         order: [...new Set([...order.filter(id => ids.includes(id)), ...ids])]
     };
     el('size').value = prefs.size;
@@ -105,10 +114,23 @@ export function loadPreferences(channel) {
 }
 
 export function setupDashboard() {
-    el('privacy').onclick = () => { prefs.private = !prefs.private; save(); };
+    el('privacy').onclick = () => {
+        prefs.masked = prefs.masked.length === ids.length ? [] : [...ids];
+        save();
+    };
     el('size').onchange = e => { prefs.size = e.target.value; save(); };
     dom.statItems.forEach(item => {
         item.draggable = true;
+        item.tabIndex = 0;
+        item.setAttribute('role', 'button');
+        item.onkeydown = e => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); item.click(); }
+        };
+        item.onclick = () => {
+            prefs.masked = prefs.masked.includes(item.id)
+                ? prefs.masked.filter(id => id !== item.id) : [...prefs.masked, item.id];
+            save();
+        };
         item.title = '클릭하여 수치 가리기 · 드래그하여 순서 변경';
     });
     enableReorder(dom.statsContainer, (from, to) => {
@@ -116,7 +138,6 @@ export function setupDashboard() {
         save();
     });
     el('export').onclick = download;
-    document.addEventListener('dock-privacy', render);
     document.addEventListener('visibilitychange', render);
     subscribe(render);
     setInterval(tick, 1000);
